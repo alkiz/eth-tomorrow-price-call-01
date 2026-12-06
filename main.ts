@@ -31,7 +31,7 @@
 //   Levels that matter: pivot $1,312, support $1,284, resistance
 //   $1,520; Dec 6 intraday high $1,368, faded the same day.
 
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 // The market facts the forecast is built on. Keeping them as named
@@ -78,6 +78,19 @@ const SENTENCES: string[] = [
 const GATE_MIN_CHARS = 1;
 const GATE_MAX_CHARS = 600;
 
+// The gate counts characters and the leaderboard's Size column counts
+// bytes. Keeping the text pure ASCII makes the two identical, so the
+// entry can never pass the character gate yet surprise on size, and
+// no multi-byte character can slip in unnoticed.
+function assertAscii(text: string): void {
+  const bad = /[^\x00-\x7F]/.exec(text);
+  if (bad) {
+    throw new Error(
+      `entry holds a non-ASCII character ${JSON.stringify(bad[0])} at index ${bad.index}`,
+    );
+  }
+}
+
 function buildEntry(): string {
   const text = SENTENCES.join(" ");
   if (text.trim().length === 0) {
@@ -93,9 +106,17 @@ function buildEntry(): string {
 
 function main(): void {
   const text = buildEntry();
+  assertAscii(text);
   const outPath = join("/output", "entry.txt");
   mkdirSync(dirname(outPath), { recursive: true });
   writeFileSync(outPath, text, "utf8");
+  // Read the file back and confirm the grader will see exactly the
+  // text we validated: a partial write or an encoding surprise must
+  // fail loudly here, not silently at the sealed scorer.
+  const written = readFileSync(outPath, "utf8");
+  if (written !== text) {
+    throw new Error("entry.txt on disk differs from the validated text");
+  }
   console.log(`wrote ${outPath} (${text.length} chars, snapshot ${SNAPSHOT.asOf})`);
   console.log(text);
 }
